@@ -40,7 +40,7 @@ jobs:
         run: cargo test
 
       - name: Install worker-build
-        run: cargo install -q "worker-build@^0.8"
+        run: cargo install -q "worker-build@^0.9"
 
       - name: Build Worker (dry run)
         run: worker-build --release
