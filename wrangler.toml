@@ -1,0 +1,16 @@
+name = "will-be-done-alerts"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-12-09"
+
+[build]
+command = "worker-build --release"
+
+# cron fires hourly; src/lib.rs gates on the local time in TZ_NAME reaching
+# SCHEDULE_HOUR
+[triggers]
+crons = ["0 * * * *"]
+
+[vars]
+WBD_SERVER_URL = "https://your-wbd-server.example"
+WBD_SPACE_ID = "your-space-id"
+NTFY_URL = "https://your-ntfy.example"

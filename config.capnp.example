@@ -1,0 +1,75 @@
+using Workerd = import "/workerd/workerd.capnp";
+
+# example workerd config; deployments keep their own copy.
+#
+#   mkdir -p cron-storage
+#   workerd serve --experimental config.capnp.example
+#
+# cron fires hourly; src/lib.rs gates on local time in TZ_NAME reaching
+# SCHEDULE_HOUR. the five bindings below are required; TZ_NAME,
+# SCHEDULE_HOUR, NTFY_TITLE, NTFY_PRIORITY and WBD_STATE default. don't
+# declare optional bindings while unset: fromEnvironment against an unset
+# var arrives as JS null and breaks the worker's env lookup. cron-storage
+# holds the scheduler's Durable Object state; override with -d
+const config :Workerd.Config = (
+  services = [
+    (
+      name = "main",
+      worker = (
+        modules = [
+          ( name = "index.js", esModule = embed "index.js" ),
+          ( name = "index_bg.wasm", wasm = embed "index_bg.wasm" ),
+        ],
+        bindings = [
+          ( name = "WBD_SERVER_URL", fromEnvironment = "WBD_SERVER_URL" ),
+          ( name = "WBD_SPACE_ID", fromEnvironment = "WBD_SPACE_ID" ),
+          ( name = "NTFY_TOPIC", fromEnvironment = "NTFY_TOPIC" ),
+          ( name = "NTFY_URL", fromEnvironment = "NTFY_URL" ),
+          ( name = "WBD_API_TOKEN", fromEnvironment = "WBD_API_TOKEN" ),
+          # optional and unset, so not declared:
+          # TZ_NAME, SCHEDULE_HOUR, NTFY_TITLE, NTFY_PRIORITY, WBD_STATE
+        ],
+        compatibilityDate = "2026-12-09",
+      ),
+    ),
+    (
+      name = "cron",
+      worker = (
+        modules = [ ( name = "cron.js", bundled = "/workerd/cron.js" ) ],
+        compatibilityDate = "2026-01-01",
+        compatibilityFlags = [ "service_binding_extra_handlers" ],
+        bindings = [
+          ( name = "SCHEDULE", durableObjectNamespace = "Schedule" ),
+          (
+            name = "CRONS",
+            json = "{\"main\": [\"0 * * * *\"]}",
+          ),
+          ( name = "main", service = "main" ),
+        ],
+        durableObjectNamespaces = [
+          ( className = "Schedule", uniqueKey = "Schedule", enableSql = true ),
+        ],
+        durableObjectStorage = ( localDisk = "cron-storage" ),
+      ),
+    ),
+    ( name = "cron-storage", disk = ( path = "cron-storage", writable = true ) ),
+    . trustBrowserCas trusts public CAs;  trustedCertificates = [ embed "ca.crt" ])
+    (
+      name = "internet",
+      network = (
+        # workerd's implicit default only allows public IPs, which blocks fetch()
+        # to a LAN hostname like `todo.home.local`; narrow the CIDR (or swap
+        # "private" for it) if you want
+        allow = ["public", "private"],
+        tlsOptions = (
+          # https fetches need tlsOptions too: without it the network service has no TLS
+          # configuration and every https request fails with "this client has no
+          # TLS configuration"
+          trustBrowserCas = true,
+          # for a private CA add its PEM here, e.g.
+          trustedCertificates = [ embed "cert.pem" ],
+        ),
+      ),
+    ),
+  ],
+);
